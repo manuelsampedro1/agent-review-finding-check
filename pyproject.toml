@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-review-finding-check"
+version = "0.1.0"
+description = "Audit coding-agent review findings for severity, location, impact, and actionability."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [
+  {name = "Manuel Sampedro"}
+]
+keywords = ["agents", "codex", "code-review", "quality", "cli"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "License :: OSI Approved :: MIT License",
+  "Environment :: Console",
+  "Topic :: Software Development :: Quality Assurance"
+]
+
+[project.scripts]
+agent-review-finding-check = "agent_review_finding_check.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
