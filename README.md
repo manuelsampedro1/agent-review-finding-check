@@ -22,6 +22,8 @@ It is dependency-free and intentionally narrow.
 - Vague phrases such as "maybe", "probably", "seems", or "I think" are flagged.
 - Empty reviews must explicitly say there are no findings and preserve residual
   risks or testing gaps.
+- Optional `agent-proof-packet.v1` evidence is verified before it can support a
+  finding, and invalid packets fail the gate.
 
 ## Install
 
@@ -60,6 +62,22 @@ agent-review-finding-check examples/review-findings.md \
   --diff examples/sample.diff \
   --format json
 ```
+
+Proof-packet-backed review:
+
+```sh
+agent-review-finding-check examples/review-findings.md \
+  --diff examples/sample.diff \
+  --proof-packet examples/proof-packet.json \
+  --min-score 90 \
+  --fail-on medium
+```
+
+The proof packet must be complete, include passing checks, contain changed-file
+evidence, have no missing evidence, and match the supplied diff files exactly.
+Passing packet checks are attached as evidence to findings that reference the
+same changed files. They do not suppress missing severity, missing location,
+missing impact, missing action, vague language, or outside-diff findings.
 
 ## Finding Format
 

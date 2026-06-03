@@ -1,9 +1,11 @@
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
-from agent_review_finding_check.cli import audit, main, parse_diff_files, parse_findings
+from agent_review_finding_check.cli import audit, audit_proof_packet, main, parse_diff_files, parse_findings
 
 
 class ParseTests(unittest.TestCase):
@@ -79,6 +81,58 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report.status, "pass")
         self.assertEqual(report.issues, [])
 
+    def test_valid_proof_packet_marks_matching_finding_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proof_path = write_proof_packet(root)
+
+            report = audit(
+                "- [P1] `src/auth.py:42` Missing session expiry guard allows stale sessions because the diff returns before checking expiry. Add the expiry check before returning.\n",
+                SAMPLE_DIFF,
+                proof_packet_paths=[str(proof_path)],
+            )
+
+        self.assertEqual(report.status, "pass")
+        self.assertEqual(report.proof_packets[0]["status"], "pass")
+        self.assertEqual(report.findings[0].proof_packet_evidence[0]["path"], str(proof_path))
+        self.assertIn("make test - unit suite passed", report.findings[0].proof_packet_evidence[0]["passing_checks"])
+
+    def test_proof_packet_does_not_hide_finding_quality_issues(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proof_path = write_proof_packet(Path(tmp))
+
+            report = audit(
+                "- [P1] `src/auth.py:42` Missing session expiry allows stale sessions because expiry is skipped.\n",
+                SAMPLE_DIFF,
+                proof_packet_paths=[str(proof_path)],
+            )
+
+        self.assertEqual(report.proof_packets[0]["status"], "pass")
+        self.assertIn("finding.missing_action", {issue.code for issue in report.issues})
+
+    def test_incomplete_proof_packet_fails_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proof_path = write_proof_packet(Path(tmp), verdict="incomplete", missing_evidence=["review command"])
+
+            report = audit(
+                "- [P1] `src/auth.py:42` Missing session expiry guard allows stale sessions because the diff returns before checking expiry. Add the expiry check before returning.\n",
+                SAMPLE_DIFF,
+                proof_packet_paths=[str(proof_path)],
+            )
+
+        self.assertEqual(report.status, "fail")
+        self.assertEqual(report.proof_packets[0]["status"], "fail")
+        self.assertIn("proof_packet.proof-packet-incomplete", {issue.code for issue in report.issues})
+
+    def test_proof_packet_must_match_diff_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proof_path = write_proof_packet(Path(tmp), changed_files=["src/auth.py"])
+
+            proof = audit_proof_packet(str(proof_path), parse_diff_files(SAMPLE_DIFF))
+
+        self.assertEqual(proof["status"], "fail")
+        self.assertTrue(any(issue["code"] == "proof-packet-diff-mismatch" for issue in proof["issues"]))
+
 
 class CliTests(unittest.TestCase):
     def test_cli_writes_json_report(self):
@@ -98,6 +152,8 @@ class CliTests(unittest.TestCase):
                     str(findings),
                     "--diff",
                     str(diff),
+                    "--proof-packet",
+                    str(write_proof_packet(root, changed_files=["src/report.py"])),
                     "--format",
                     "json",
                     "--write-report",
@@ -108,6 +164,61 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0)
             payload = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(payload["status"], "pass")
+            self.assertEqual(payload["proof_packets"][0]["status"], "pass")
+            self.assertEqual(payload["findings"][0]["proof_packet_evidence"][0]["path"], str(root / "proof-packet.json"))
+
+    def test_cli_fails_invalid_proof_packet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            findings = root / "findings.md"
+            diff = root / "sample.diff"
+            proof = write_proof_packet(root, changed_files=["src/other.py"])
+            findings.write_text(
+                "- [P1] `src/auth.py:42` Missing session expiry guard allows stale sessions because the diff returns before checking expiry. Add the expiry check before returning.\n",
+                encoding="utf-8",
+            )
+            diff.write_text(SAMPLE_DIFF, encoding="utf-8")
+
+            with redirect_stdout(StringIO()):
+                code = main([str(findings), "--diff", str(diff), "--proof-packet", str(proof), "--format", "json"])
+
+            self.assertEqual(code, 1)
+
+
+SAMPLE_DIFF = """diff --git a/src/auth.py b/src/auth.py
+index 1111111..2222222 100644
+--- a/src/auth.py
++++ b/src/auth.py
+@@ -39,6 +39,7 @@ def load_session(user_id):
+     session = store.get(user_id)
++    return session
+     if session.is_expired():
+         return None
+diff --git a/src/report.py b/src/report.py
+index 3333333..4444444 100644
+--- a/src/report.py
++++ b/src/report.py
+@@ -85,6 +85,7 @@ def build_report(findings):
+     if findings is None:
+         raise ValueError("missing findings")
++    if findings == []:
++        return {"status": "pass"}
+"""
+
+
+def write_proof_packet(root, *, changed_files=None, verdict="complete", checks=None, missing_evidence=None):
+    payload = {
+        "schema_version": "agent-proof-packet.v1",
+        "title": "Review finding evidence",
+        "verdict": verdict,
+        "changed_files": [{"path": path} for path in (changed_files or ["src/auth.py", "src/report.py"])],
+        "checks": checks or [{"name": "make test", "status": "pass", "detail": "unit suite passed"}],
+        "missing_evidence": missing_evidence or [],
+        "open_questions": [],
+    }
+    path = Path(root) / "proof-packet.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
 
 
 if __name__ == "__main__":

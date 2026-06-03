@@ -1,0 +1,29 @@
+{
+  "schema_version": "agent-proof-packet.v1",
+  "title": "Review finding evidence",
+  "verdict": "complete",
+  "changed_files": [
+    {
+      "path": "src/auth.py",
+      "summary": "Session loading behavior changed."
+    },
+    {
+      "path": "src/report.py",
+      "summary": "Report handling behavior changed."
+    }
+  ],
+  "checks": [
+    {
+      "name": "make test",
+      "status": "pass",
+      "detail": "unit suite passed"
+    },
+    {
+      "name": "review finding audit",
+      "status": "pass",
+      "detail": "findings map to changed files with impact and action"
+    }
+  ],
+  "missing_evidence": [],
+  "open_questions": []
+}
